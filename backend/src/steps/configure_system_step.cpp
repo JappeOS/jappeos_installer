@@ -21,7 +21,6 @@
 #include <fstream>
 
 #include "system/init_boot_file.h"
-#include "../installer_def.h"
 #include "utils/command_runner.h"
 #include "utils/dbus_peer.h"
 
@@ -37,11 +36,11 @@ namespace JappeStudios::JappeOS::Installerd::Steps
         if (context.targetRoot.empty())
             throw std::runtime_error("Cannot configure system with empty target root path");
 
-        // TODO: Maybe have some fs-overlay thing so that installed system has different packages/files from live system.
-
         const std::filesystem::path targetRoot(context.targetRoot);
         const std::filesystem::path initFilePath =
             targetRoot / std::filesystem::path(STORAGE_SYSTEM_FILE_INIT_BOOT_PATH).relative_path();
+
+        // Write info for initial boot
 
         auto writer = InitBootFile::Writer(initFilePath);
         writer.WriteLocale(context.data.locale);
@@ -52,6 +51,8 @@ namespace JappeStudios::JappeOS::Installerd::Steps
         writer.WriteUsername(context.data.username);
         writer.WritePassword(context.data.password);
         writer.Close();
+
+        // Remove live-only packages
 
         const std::filesystem::path packagesToRemovePath =
             targetRoot / std::filesystem::path(STORAGE_SYSTEM_FILE_LIVE_PACKAGES_PATH).relative_path();
@@ -72,7 +73,7 @@ namespace JappeStudios::JappeOS::Installerd::Steps
         {
             std::vector<std::string> command = {
                 "arch-chroot",
-                context.targetRoot,
+                targetRoot,
                 "pacman",
                 "-Rns",
                 "--noconfirm"
@@ -85,6 +86,14 @@ namespace JappeStudios::JappeOS::Installerd::Steps
         }
 
         std::filesystem::remove(packagesToRemovePath);
+
+        // Apply systemd presets
+
+        CommandRunner::RunOrThrow({
+            "systemctl",
+            "--root=\"" + targetRoot.string() + "\"",
+            "preset-all"
+        });
     }
 
 }
