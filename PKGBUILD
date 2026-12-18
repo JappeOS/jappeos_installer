@@ -2,7 +2,7 @@
 pkgbase=jappeos_installer
 pkgname=('jappeos_installer' 'jappeos_installerd')
 pkgver=1.0.8
-_tag=dev-v1.0.7
+_tag=dev-v1.0.8
 pkgrel=1
 arch=('x86_64')
 url="https://github.com/JappeOS/$pkgbase"
