@@ -91,7 +91,7 @@ namespace JappeStudios::JappeOS::Installerd::Steps
 
         CommandRunner::RunOrThrow({
             "systemctl",
-            "--root=\"" + targetRoot.string() + "\"",
+            "--root=" + targetRoot.string(),
             "preset-all"
         });
     }
