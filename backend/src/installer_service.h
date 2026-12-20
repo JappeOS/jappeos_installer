@@ -56,7 +56,7 @@ namespace JappeStudios::JappeOS::Installerd
         Prop<std::tuple<std::string, double, std::string>> _progress;
         Prop<std::string>                                  _currentLocale;
         Prop<std::string>                                  _currentTimezone;
-        Prop<std::tuple<std::string, std::string>>         _currentKeyboardLayout;
+        std::tuple<std::string, std::string>               _currentKeyboardLayout;
 
         bool _suppressPropertyCallbacks = false;
 

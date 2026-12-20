@@ -26,6 +26,7 @@
 #include <random>
 #include <ranges>
 
+#include "utils/dbus_utils.h"
 #include "system/init_boot_file.h"
 #include "system/os_utils.h"
 #include "installer_def.h"
@@ -57,8 +58,7 @@ namespace JappeStudios::JappeOS::Installerd
         _errorMessage(_conn, _iface, "ErrorMessage", ""),
         _progress(_conn, _iface, "Progress", {}),
         _currentLocale(_conn, _iface, "CurrentLocale", "", true, [this](const std::string& val) { OnSetCurrentLocale(val); }),
-        _currentTimezone(_conn, _iface, "CurrentTimezone", "", true, [this](const std::string& val) { OnSetCurrentTimezone(val); }),
-        _currentKeyboardLayout(_conn, _iface, "CurrentKeyboardLayout", {}, true, [this](const auto& val) { OnSetCurrentKeyboardLayout(val); })
+        _currentTimezone(_conn, _iface, "CurrentTimezone", "", true, [this](const std::string& val) { OnSetCurrentTimezone(val); })
     {
         if (!DaemonCore::System::OsUtils::IsLiveOrInstallationEnvironment())
             return;
@@ -74,6 +74,10 @@ namespace JappeStudios::JappeOS::Installerd
         CreateLocales();
         CreateTimezones();
         CreateKeyboardLayouts();
+        _iface.RegisterProperty<std::tuple<std::string, std::string>>(
+            "CurrentKeyboardLayout",
+            [this] { return _currentKeyboardLayout; },
+            [this](const auto& value) { OnSetCurrentKeyboardLayout(value); });
         CreateStorageInfo();
 
         std::vector<std::unique_ptr<InstallStep>> steps;
@@ -159,29 +163,14 @@ namespace JappeStudios::JappeOS::Installerd
 
     void InstallerService::OnSetCurrentKeyboardLayout(const std::tuple<std::string, std::string>& keyboardLayout)
     {
-        if (_suppressPropertyCallbacks)
-            return;
+        const auto& [layout, variant] = keyboardLayout;
+        const auto it = _keyboardLayouts.find(layout);
+        if (it == _keyboardLayouts.end() || !it->second.variants.contains(variant))
+            throw DBusException(DBUS_ERROR_INVALID_ARGS, "Invalid keyboard layout or variant");
 
-        bool fail = false;
-        if (const auto& it = _keyboardLayouts.find(std::get<0>(keyboardLayout));
-            it != _keyboardLayouts.end())
-        {
-            if (!it->second.variants.contains(std::get<1>(keyboardLayout)))
-                fail = true;
-        }
-        else
-        {
-            fail = true;
-        }
-
-        if (fail)
-        {
-            _suppressPropertyCallbacks = true;
-            const auto first = _keyboardLayouts.begin();
-            _currentKeyboardLayout = std::make_tuple(first->first, first->second.variants.begin()->first);
-            _suppressPropertyCallbacks = false;
-            throw DBusException(DBUS_ERROR_INVALID_ARGS, "Invalid keyboard layout");
-        }
+        _proxyLocaleService.CallMethodNoReply("SetKeyboardLayout", layout, variant, false);
+        _currentKeyboardLayout = keyboardLayout;
+        DaemonCore::Utils::DBusUtils::EmitPropertyChanged(_conn, _iface, "CurrentKeyboardLayout", keyboardLayout);
     }
 
     void InstallerService::OnGetStorageInfo(const Message& message)
@@ -473,17 +462,35 @@ namespace JappeStudios::JappeOS::Installerd
 
     void InstallerService::CreateKeyboardLayouts()
     {
-        _keyboardLayouts.emplace(
-            "U",
-            KeyboardLayoutData{"U", "Unknown", {{"U", "Unknown variant"}}}
-        );
-        _suppressPropertyCallbacks = true;
-        _currentKeyboardLayout = std::make_tuple("U", "U");
-        _suppressPropertyCallbacks = false;
+        using Labels = std::map<std::string, std::string>;
+        using Catalog = std::map<std::string, std::tuple<std::string, Labels>>;
 
-        // TODO: There must always be at least one variant
+        const auto [catalog] = _proxyLocaleService.CallMethod<Catalog>("GetKeyboardLayoutInfo");
+        for (const auto& [id, info] : catalog)
+        {
+            const auto& [name, variants] = info;
+            _keyboardLayouts.emplace(id, KeyboardLayoutData{id, name, variants});
+        }
+
         if (_keyboardLayouts.empty())
             throw std::runtime_error("No keyboard layouts found");
+
+        _currentKeyboardLayout = {_keyboardLayouts.contains("us") ? "us" : _keyboardLayouts.begin()->first, ""};
+
+        try
+        {
+            auto layout = _proxyLocaleService.GetProperty<std::string>("KeyboardLayout");
+            auto variant = _proxyLocaleService.GetProperty<std::string>("KeyboardLayoutVariant");
+            layout = layout.substr(0, layout.find(','));
+            variant = variant.substr(0, variant.find(','));
+            const auto it = _keyboardLayouts.find(layout);
+            if (it != _keyboardLayouts.end() && it->second.variants.contains(variant))
+                _currentKeyboardLayout = {layout, variant};
+        }
+        catch (const std::exception& ex)
+        {
+            Log().Warn(std::format("Failed to read keyboard layout: {}", ex.what()));
+        }
     }
 
     void InstallerService::CreateStorageInfo()

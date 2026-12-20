@@ -185,9 +185,13 @@ class _SummaryPageWidgetState extends State<_SummaryPageWidget> {
       // but it will be called again when it is.
     }
 
+    final layout = installProvider.localeInfo?.keyboardLayouts.layouts[currentKeyboardLayout?.$1];
+    final variant = currentKeyboardLayout?.$2 ?? '';
+    final layoutName = layout?.id ?? currentKeyboardLayout?.$1 ?? '';
+    final keyboardLabel = variant.isEmpty ? layoutName : '$layoutName (${layout?.variants[variant] ?? variant})';
     title("Localization:");
     container(
-      Text("Timezone: $currentTimezone\nLocale: $currentLocale\nKeyboard Layout: ${currentKeyboardLayout?.$2}"),
+      Text("Timezone: $currentTimezone\nLocale: $currentLocale\nKeyboard Layout: $keyboardLabel"),
     );
 
     title("User and this PC:");

@@ -39,6 +39,9 @@ class _KeyboardLayoutPageWidget extends StatefulWidget {
 }
 
 class _KeyboardLayoutPageWidgetState extends State<_KeyboardLayoutPageWidget> {
+  bool _applying = false;
+  String? _error;
+
   @override
   Widget build(BuildContext context) {
     final installProvider = context.watch<InstallProvider>();
@@ -67,9 +70,23 @@ class _KeyboardLayoutPageWidgetState extends State<_KeyboardLayoutPageWidget> {
                 context,
                 keyboardLayouts,
                 currentKeyboardLayout,
-                (tuple) => installProvider.service.setCurrentKeyboardLayout(tuple)
+                (tuple) async {
+                  if (_applying) return;
+                  setState(() {
+                    _applying = true;
+                    _error = null;
+                  });
+                  try {
+                    await installProvider.service.setCurrentKeyboardLayout(tuple);
+                  } catch (error) {
+                    if (mounted) setState(() => _error = error.toString());
+                  } finally {
+                    if (mounted) setState(() => _applying = false);
+                  }
+                }
             )),
         Gap(8 * scaling),
+        if (_error != null) Text(_error!),
         const Divider(),
         Gap(8 * scaling),
         const TextField(hintText: "Test your keyboard here"),
@@ -81,14 +98,18 @@ class _KeyboardLayoutPageWidgetState extends State<_KeyboardLayoutPageWidget> {
     BuildContext context,
     KeyboardLayoutInfo keyboardLayouts,
     (String, String)? currentKeyboardLayout,
-    void Function((String, String)) onKeyboardLayoutSelected) {
+    void Function((String, String)) onKeyboardLayoutSelected,
+  ) {
     final sortedLayouts = keyboardLayouts.layouts.keys.toList()
-      ..sort((a, b) => keyboardLayouts.layouts[a]!.compareTo(keyboardLayouts.layouts[b]!));
+      ..sort((a, b) => keyboardLayouts.layouts[a]!.id.compareTo(keyboardLayouts.layouts[b]!.id));
 
     final currentLayout = keyboardLayouts.layouts[currentKeyboardLayout?.$1];
     final currentVariants = currentLayout?.variants;
     var sortedCurrentVariants = currentVariants?.keys.toList()
-      ?..sort((a, b) => a.compareTo(b));
+      ?..sort((a, b) {
+        if (a.isEmpty || b.isEmpty) return a.compareTo(b);
+        return currentVariants![a]!.compareTo(currentVariants[b]!);
+      });
 
     sortedCurrentVariants ??= [];
 
@@ -103,7 +124,7 @@ class _KeyboardLayoutPageWidgetState extends State<_KeyboardLayoutPageWidget> {
             selected: currentKeyboardLayout?.$1 == item,
             onChanged: (b) {
               if (!b) return;
-              onKeyboardLayoutSelected((item, layoutInfo.variants.keys.first));
+              onKeyboardLayoutSelected((item, ''));
             },
             child: Text(layoutInfo.id),
           );
@@ -128,8 +149,4 @@ class _KeyboardLayoutPageWidgetState extends State<_KeyboardLayoutPageWidget> {
       )),
     ]);
   }
-}
-
-extension on KeyboardLayout {
-  int compareTo(KeyboardLayout keyboardLayout) => keyboardLayout.id.compareTo(id);
 }
